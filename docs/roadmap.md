@@ -188,6 +188,8 @@ Qaror (2026-12-16): hozircha faqat C# va Python. Tashqi crate ishlatilmaydi — 
 
 - ☑ 10 000+ faylda pixel-diff (`tools/corpus.py fetch large`; 10 115 fayl, 21 186 sahifa, 113 tasi farq qiladi — ro'yxati `known.tsv`'da)
 - ☐ Har parser uchun 10 mln fuzz iteratsiyasi (OSS-Fuzz arizasi rejadan chiqdi, 2026-12-23)
+- ☐ O'ngdan chapga yoziladigan matn (arab, ibroniy) o'qilganda ko'rinish tartibida, teskari chiqadi: `mucraft text`, `-F html` va `extract-text`; PDF'ning o'zi to'g'ri, mutool uni to'g'ri o'qiydi (2026-12-25)
+- ☐ Tamil, tay va kxmer unlilari matnni qayta o'qiganda buziladi: biz yasagan PDF'da ba'zi gliflarning ma'nosi yo'q (o'quvchilar «�» yoki bo'shliq ko'rsatadi), HTML'dan bevosita o'qilganda bir glifga birlashgan harflarning faqat birinchisi qoladi (`டி` → `ட`) (2026-12-25)
 - ☑ Tezlik jadvali MuPDF'ning oxirgi versiyasi bilan: render, matn, merge, optimize — bitta oqimda ham hech birida sekin emas (`docs/performance.md`)
 - ☑ Office sahifa soni MS Office reference'lari bilan (shu natija bilan qabul qilindi, 2026-12-23. Word'ning faylga o'zi yozgan soni bilan: 271 hujjatdan 186 tasi aynan, 230 tasi 1 sahifa yoki 5 % ichida; PowerPoint: 162 tadan 160 tasi aynan, qolgan 2 tasida yashirin slayd chiqmaydi; Excel faylga sahifa sonini yozmaydi: 3 ta fayl Excel'ning o'zida ko'rildi, uchalasi aynan)
 - ☑ Gotenberg SDK test to'plamlari to'liq (server reposidagi `tools/sdktest.py`)
