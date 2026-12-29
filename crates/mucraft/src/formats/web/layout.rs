@@ -720,6 +720,8 @@ impl<'n> Engine<'n> {
         f.w = width;
         f.h = said.unwrap_or_else(|| self.bound_height(n, content + fh, s.h, fh));
         if o.display == Display::Cell && s.fix_h.is_none() {
+            // Its height is the least that it has.
+            f.h = f.h.max(content + fh);
             f.spare = (f.h - content - fh).max(0.0);
         }
         f.tall = match o.display {

@@ -1092,6 +1092,31 @@ mod tests {
         assert_eq!((fills(&d, 0, LIME), fills(&d, 1, LIME)), (vec![], vec![[0, 0, 300, 200], [300, 0, 300, 200]]));
     }
 
+    /// Cells of several rows over the end of a page.
+    #[test]
+    fn cells_over_rows_and_pages() {
+        let css = "table { border-spacing: 0; width: 100%; table-layout: fixed } td, th { padding: 0; height: 100px } th { height: 50px } .m { background: red }";
+        let rows = |n: usize, more: &str| format!("<table>{more}<tr><td>1<td class=m rowspan={n}>m{}</table>", "<tr><td>r".repeat(n - 1));
+        // They end with the last of their rows, also where one goes to the
+        // next page as a whole.
+        let d = page(css, &rows(10, ""));
+        assert_eq!((fills(&d, 0, RED), fills(&d, 1, RED)), (vec![[300, 0, 300, 1000]], vec![[300, -800, 300, 1000]]));
+        let d = page(&format!("{css} td {{ height: 150px }} tr {{ break-inside: avoid }}"), &rows(6, ""));
+        assert_eq!((fills(&d, 0, RED), fills(&d, 1, RED)), (vec![[300, 0, 300, 950]], vec![[300, -800, 300, 950]]));
+        // They go on under the head, as the rest of a row that is cut does.
+        let d = page(css, &rows(10, "<thead><tr><th>h<th></thead>"));
+        assert_eq!((fills(&d, 0, RED), fills(&d, 1, RED)), (vec![[300, 50, 300, 1050]], vec![[300, -750, 300, 1050]]));
+        let mut clips = Vec::new();
+        walk(&d.pages[1].items, &mut |i, m| if let Item::Clip(p, _) = i { clips.push((p.transformed_bounds(m).y0 / PT).round()) });
+        assert!(clips.contains(&50.0), "{clips:?}");
+        // The last row grows with what does not fit, not the first.
+        let d = page(&format!("{css} b {{ display: block; height: 500px; break-inside: avoid }} i {{ display: block; height: 100px; background: lime }}"), "<table><tr><td><i></i><td class=m rowspan=2><b></b><b></b><tr><td><i></i><tr><td><i></i></table>");
+        assert_eq!((fills(&d, 0, RED), fills(&d, 1, LIME).last()), (vec![[300, 0, 300, 1300]], Some(&[0, 500, 300, 100])));
+        // The height of a cell is the least that it has.
+        let d = page(&format!("{css} td {{ height: 10px }}"), "<table><tr><td class=m>a<br>b<br>c<tr><td class=m rowspan=2>a<br>b<br>c<tr></table>");
+        assert_eq!(fills(&d, 0, RED), [[0, 0, 600, 60], [0, 60, 600, 60]]);
+    }
+
     /// The boxes in the margins share their side by what they need.
     #[test]
     fn boxes_in_margins() {

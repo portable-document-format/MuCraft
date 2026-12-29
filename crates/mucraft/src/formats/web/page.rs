@@ -24,6 +24,9 @@ pub struct Placed {
     /// The same up and down for every [`RUN`] of its children, where there
     /// are many.
     runs: Vec<(f32, f32)>,
+    /// Where it goes on under heads and feet of a table that are shown again,
+    /// from and to: nothing of it is there.
+    pub under: Option<Rc<Vec<(f32, f32)>>>,
 }
 
 const RUN: usize = 64;
@@ -185,6 +188,20 @@ impl<'a> Pages<'a> {
         self.high(self.number(y) + !self.at_start(y) as usize) - self.head - self.foot
     }
 
+    /// Where a height that starts here ends, with no part of it in the room
+    /// that is kept on each page.
+    fn down(&self, mut y: f32, mut h: f32) -> f32 {
+        for _ in 0..10_000 {
+            let (here, next) = (self.end(y) - y, self.next(y));
+            if h <= here + TINY || next <= y || self.room(next) < 1.0 {
+                break;
+            }
+            h -= here.max(0.0);
+            y = next;
+        }
+        y + h
+    }
+
     fn endless_here(&self) -> bool {
         self.book.is_none() && self.high >= ENDLESS
     }
@@ -267,6 +284,20 @@ fn high(f: &Frag) -> f32 {
 
 fn is_cell(f: &Frag) -> bool {
     f.style.own.display == Display::Cell && matches!(f.what, What::Box)
+}
+
+fn is_group(f: &Frag) -> bool {
+    matches!(f.style.own.display, Display::RowGroup | Display::HeadGroup | Display::FootGroup)
+}
+
+/// Whether a box of a row is a cell that goes on in the rows below.
+fn spans(k: &Frag, row: &Frag) -> bool {
+    row.style.own.display == Display::Row && is_cell(k) && k.h > row.h + TINY
+}
+
+/// The last row of a cell in row `i` that ends at `end`, as laid out.
+fn last_row(rows: &[Kid], i: usize, end: f32) -> usize {
+    i + rows[i..].partition_point(|r| r.y + r.frag.h / 2.0 < end - TINY).max(1) - 1
 }
 
 /// Where a box in the flow has to end, or start, to be the last one in `f`.
@@ -470,7 +501,7 @@ fn set_in(f: &Rc<Frag>, x: f32, mut y: f32, p: &Pages, depth: u32, fresh: bool, 
             y = p.next(y);
         }
     }
-    let mut out = Placed { frag: f.clone(), x, y, h: f.h, kids: Vec::with_capacity(f.kids.len()), top: y, bottom: y + f.h, left: x, right: x + f.w, runs: Vec::new() };
+    let mut out = Placed { frag: f.clone(), x, y, h: f.h, kids: Vec::with_capacity(f.kids.len()), top: y, bottom: y + f.h, left: x, right: x + f.w, runs: Vec::new(), under: None };
     if depth > super::DEEP {
         return (out, 0.0);
     }
@@ -499,11 +530,15 @@ fn set_in(f: &Rc<Frag>, x: f32, mut y: f32, p: &Pages, depth: u32, fresh: bool, 
     let stacks = p.named && stacks(f);
     let begins = begin(f, &order, p);
     let mut made: Vec<(usize, Placed)> = Vec::with_capacity(f.kids.len());
+    // Cells of several rows: the row, which of its boxes, and their last row;
+    // and where each row has to end for them.
+    let mut tall: Vec<(usize, usize, usize)> = Vec::new();
+    let mut ends: Vec<f32> = Vec::new();
     for (n, &i) in order.iter().enumerate() {
         let k = &f.kids[i];
         if matches!(k.frag.what, What::Rules(_)) {
             // They go as far as the row does.
-            made.push((i, Placed { frag: k.frag.clone(), x: x + k.x, y: y + k.y, h: k.frag.h, kids: Vec::new(), top: y, bottom: y, left: x, right: x, runs: Vec::new() }));
+            made.push((i, Placed { frag: k.frag.clone(), x: x + k.x, y: y + k.y, h: k.frag.h, kids: Vec::new(), top: y, bottom: y, left: x, right: x, runs: Vec::new(), under: None }));
             continue;
         }
         open.retain(|o| {
@@ -599,13 +634,27 @@ fn set_in(f: &Rc<Frag>, x: f32, mut y: f32, p: &Pages, depth: u32, fresh: bool, 
         }
         let at = y + k.y + shift;
         let alone = new_end == f32::NEG_INFINITY || p.number(new_end - TINY * 2.0) < p.number(at);
-        let (b, grown) = set_in(&k.frag, x + k.x, at, &pages, depth + 1, alone && (fresh || p.number(at) > p.number(y)), used, rest(f, k, last, tail, room));
+        let (mut b, mut grown) = set_in(&k.frag, x + k.x, at, &pages, depth + 1, alone && (fresh || p.number(at) > p.number(y)), used, rest(f, k, last, tail, room));
+        if is_group(f) {
+            for (c, (cell, o)) in b.kids.iter().zip(&k.frag.kids).enumerate().filter(|(_, (_, o))| spans(&o.frag, &k.frag)) {
+                let last = last_row(&f.kids, i, k.y + o.y + o.frag.h);
+                tall.push((i, c, last));
+                ends.resize(f.kids.len(), f32::NEG_INFINITY);
+                ends[last] = ends[last].max(cell.y + cell.h);
+            }
+            let more = ends.get(i).map_or(0.0, |e| e - b.y - b.h);
+            if more > 0.0 {
+                b.h += more;
+                grown += more;
+                level(&mut b);
+            }
+        }
         let total = b.y - y - k.y + grown;
         if flows(&k.frag) {
             began = b.y;
             flow_end = flow_end.max(y + k.y + k.frag.h + total);
         }
-        if !is_placed(&k.frag) {
+        if !is_placed(&k.frag) && !spans(&k.frag, f) {
             open.push((k.y + k.frag.h, k.y + k.frag.h + total));
             old_end = old_end.max(k.y + k.frag.h);
             new_end = new_end.max(y + k.y + k.frag.h + total);
@@ -622,22 +671,41 @@ fn set_in(f: &Rc<Frag>, x: f32, mut y: f32, p: &Pages, depth: u32, fresh: bool, 
         _ if old_end > f32::NEG_INFINITY => (new_end - y + f.frame[2] - f.h).max(0.0).min(if is_cell(f) { f32::MAX } else { most.max(0.0) }),
         _ => 0.0,
     };
+    let most = if p.head + p.foot > 0.0 && !is_placed(f) && (is_cell(f) || f.style.own.display == Display::Row || f.tall != Tall::Fit) {
+        // Room that is left in it goes on under the head of the next page;
+        // what is not cut has gone through that.
+        let left = if old_end > f32::NEG_INFINITY { p.down(new_end, f.h - old_end + lift) } else { f32::MAX };
+        most.max(p.down(y, f.h).min(left) - y - f.h)
+    } else {
+        most
+    };
     out.h = (f.h + most).max(0.0);
     if f.style.own.display == Display::Row {
-        // All cells end with the row.
-        let end = out.y + out.h;
-        for (k, o) in out.kids.iter_mut().zip(&f.kids).filter(|(_, o)| o.y + o.frag.h >= f.h - TINY) {
-            k.h = end - k.y;
-            let _ = o;
-            extent(k);
-        }
+        level(&mut out);
     }
-    if matches!(f.style.own.display, Display::RowGroup | Display::HeadGroup | Display::FootGroup) {
+    if is_group(f) {
+        for (row, cell, last) in tall {
+            let end = out.kids[last].y + out.kids[last].h;
+            let k = &mut out.kids[row].kids[cell];
+            k.h = (end - k.y).max(0.0);
+            extent(k);
+            extent(&mut out.kids[row]);
+        }
         close(&mut out.kids, p);
     }
     repeat(&mut out, p);
     extent(&mut out);
     (out, most)
+}
+
+/// All cells of a row end with it, but for those that go on below.
+fn level(row: &mut Placed) {
+    let (f, end) = (row.frag.clone(), row.y + row.h);
+    for (k, _) in row.kids.iter_mut().zip(&f.kids).filter(|(_, o)| o.y + o.frag.h >= f.h - TINY && !spans(&o.frag, &f)) {
+        k.h = end - k.y;
+        extent(k);
+    }
+    extent(row);
 }
 
 /// The line between two rows is with the lower one: where that is on another
@@ -669,7 +737,7 @@ fn has_breaks(f: &Frag, depth: u32, p: &Pages) -> bool {
 /// Boxes that are not cut, with all in them where it is.
 fn fill(out: &mut Placed) {
     fn deep(f: &Rc<Frag>, x: f32, y: f32, depth: u32) -> Placed {
-        let mut p = Placed { frag: f.clone(), x, y, h: f.h, kids: Vec::new(), top: y, bottom: y + f.h, left: x, right: x + f.w, runs: Vec::new() };
+        let mut p = Placed { frag: f.clone(), x, y, h: f.h, kids: Vec::new(), top: y, bottom: y + f.h, left: x, right: x + f.w, runs: Vec::new(), under: None };
         if depth < super::DEEP {
             p.kids = f.kids.iter().map(|k| deep(&k.frag, x + k.x, y + k.y, depth + 1)).collect();
         }
@@ -772,6 +840,7 @@ fn repeat(t: &mut Placed, p: &Pages) {
     let last = p.number(t.y + t.h - TINY);
     let bare = Pages { head: 0.0, foot: 0.0, named: false, ..p.clone() };
     let mut heads = Vec::new();
+    let (mut under, count) = (Vec::new(), t.kids.len());
     for n in first..=last {
         // Only where there are rows.
         let (a, b) = (p.start(n), p.start(n + 1));
@@ -782,20 +851,40 @@ fn repeat(t: &mut Placed, p: &Pages) {
         }
         if let (Some(h), true) = (head, n > first) {
             let (k, _) = set_in(&h.frag, t.x + h.x, a + p.head, &bare, 0, true, &"".into(), 0.0);
+            under.push((a, k.y + k.h));
             // Over a row that goes on from the page before.
             if begins { heads.push(k) } else { t.kids.push(k) }
         }
         if let (Some(h), true) = (foot, n < last && !t.kids.iter().enumerate().any(|(i, k)| i + 1 == f.foot && p.number(k.y) == n)) {
             // Right under the last row there.
             let rows = t.kids.iter().enumerate().filter(|(i, k)| i + 1 != f.head && matches!(k.frag.what, What::Box)).flat_map(|(_, k)| &k.kids);
-            let end = rows.filter(|r| r.y >= a - TINY && r.y < b - TINY).map(|r| r.y + r.h).fold(a, f32::max).min(b - p.foot - h.frag.h);
+            let end = rows.filter(|r| r.y + r.h > a + TINY && r.y < b - TINY).map(|r| r.y + r.h).fold(a, f32::max).min(b - p.foot - h.frag.h);
             let (k, _) = set_in(&h.frag, t.x + h.x, end, &bare, 0, true, &"".into(), 0.0);
+            under.push((k.y, b));
             t.kids.push(k);
         }
+    }
+    let under = Rc::new(under);
+    for (_, k) in t.kids[..count].iter_mut().enumerate().filter(|(i, k)| i + 1 != f.head && i + 1 != f.foot && is_group(&k.frag)) {
+        go_under(k, &under, 0);
     }
     // Before the rows, as they are read.
     let at = f.head.saturating_sub(1);
     t.kids.splice(at..at, heads);
+}
+
+/// Tells the boxes that go on under heads and feet, where those are. What is
+/// never cut is there, too.
+fn go_under(b: &mut Placed, all: &Rc<Vec<(f32, f32)>>, depth: u32) {
+    let meets = |from: f32, to: f32| all.get(all.partition_point(|u| u.1 - TINY <= from)).is_some_and(|u| u.0 + TINY < to);
+    let f = &b.frag;
+    if depth > super::DEEP || is_placed(f) || f.style.own.sized || !matches!(f.what, What::Box | What::Line | What::Rules(_)) || !meets(b.top, b.bottom) {
+        return;
+    }
+    if b.under.is_none() && meets(b.y, b.y + b.h) {
+        b.under = Some(all.clone());
+    }
+    b.kids.iter_mut().for_each(|k| go_under(k, all, depth + 1));
 }
 
 /// Cuts a flow into columns: as high as they may be, or such that they are

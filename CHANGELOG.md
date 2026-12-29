@@ -2,6 +2,14 @@
 
 What users of MuCraft notice, newest first. The layout is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- HTML: a cell of several rows (`rowspan`) that goes on to the next page has its background and border down to its last row on each page; it ended with its first row. What it has more than fits makes its last row higher, not its first.
+- HTML: what goes on to the next page of a table goes on under the head that is shown again there, and is no longer painted behind it; the rest of a row that is cut has its room there, as in browsers.
+- HTML: a cell with a `height` grows with what is in it; text went over the rows below.
+
 ## [0.1.1] - 2026-12-25
 
 There is a library for macOS in this release (code for Intel and Apple processors in one file), for Python and .NET too; v0.1.0 has the archive for macOS since 25 December, but not the packages.

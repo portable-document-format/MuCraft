@@ -552,6 +552,7 @@ impl<'a> Painter<'a> {
             Some(l) => Rect::new(r.x0, r.y0 + ((l.height() - o.border[0]) / 2.0).max(0.0).floor(), r.x1, r.y1),
             None => r,
         };
+        let apart = self.apart(p);
         if let Some(l) = gap {
             let mut path = Path::new();
             path.rect(r.x0 - 100.0, r.y0 - 100.0, r.width() + 200.0, r.height() + 200.0);
@@ -569,6 +570,9 @@ impl<'a> Painter<'a> {
             self.out.push(Item::Pop);
         }
         self.outline(o, s, &r, &c);
+        if apart {
+            self.out.push(Item::Pop);
+        }
         if let What::Picture(pic, at) = &p.frag.what {
             // A picture that is a block.
             if alone(p) || !self.in_lines(p) {
@@ -580,6 +584,31 @@ impl<'a> Painter<'a> {
             What::Dot(d) => self.dot(&r, *d, s),
             _ => {}
         }
+    }
+
+    /// Cuts off what of a box would be under the head or the foot of a table
+    /// that is shown again on this page.
+    fn apart(&mut self, p: &Placed) -> bool {
+        let Some(all) = &p.under else { return false };
+        let (from, to) = self.range;
+        if to == f32::MAX {
+            return false;
+        }
+        let (mut a, mut b) = (from, to);
+        for u in &all[all.partition_point(|u| u.1 <= from)..] {
+            if u.0 >= to {
+                break;
+            }
+            if u.0 <= from + 0.1 { a = a.max(u.1) } else { b = b.min(u.0) }
+        }
+        if (a, b) == (from, to) {
+            return false;
+        }
+        let (a, b) = ((a - self.shift).round(), (b - self.shift).round());
+        let mut r = Path::new();
+        r.rect(p.left - 1.0, a, p.right - p.left + 2.0, (b - a).max(0.0));
+        self.out.push(Item::Clip(r, false));
+        true
     }
 
     fn in_lines(&self, p: &Placed) -> bool {
@@ -1575,6 +1604,7 @@ impl<'a> Painter<'a> {
     /// The lines between the cells of a table.
     fn rules(&mut self, p: &Placed, v: &[Stroke]) {
         let y = p.y - self.shift;
+        let apart = self.apart(p);
         // Those at the end of a row that has become higher are there.
         let at = |v: f32| y + if v > p.frag.h - 0.01 { v + p.h - p.frag.h } else { v };
         for s in v {
@@ -1599,6 +1629,9 @@ impl<'a> Painter<'a> {
                     self.out.push(Item::Fill { path: p, odd: false, color });
                 }
             }
+        }
+        if apart {
+            self.out.push(Item::Pop);
         }
     }
 
