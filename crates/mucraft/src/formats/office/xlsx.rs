@@ -1656,6 +1656,9 @@ impl Sheet {
     }
 }
 
+/// The empty cells that the table of any sheet may have.
+const MOST_EMPTY: usize = 4 << 20;
+
 /// Whether an area from `a` to `b` is among these rows or columns.
 fn meet(a: f32, b: f32, e: &Edges, r: &Range<u32>) -> bool {
     a < e.at(r.end) && b > e.at(r.start)
@@ -1672,15 +1675,42 @@ impl Workbook {
 
     /// What the cells of a sheet on these pages of it show.
     fn table(&self, s: &Sheet, pages: &[&PageSpec]) -> Table {
-        // Pages beside each other have the same rows, those below the same
-        // columns: a cell is on one of them, or repeated as a title.
-        let on = |r: u32, c: u32| pages.iter().any(|p| (p.rows.contains(&r) || p.title_rows.contains(&r)) && (p.cols.contains(&c) || p.title_cols.contains(&c)));
+        // The areas on them, from the top; a cell is on a page or repeated
+        // there as a title.
+        let mut areas: Vec<[u32; 4]> = Vec::with_capacity(pages.len());
+        for p in pages {
+            for rows in [&p.rows, &p.title_rows] {
+                for cols in [&p.cols, &p.title_cols].into_iter().filter(|c| !c.is_empty() && !rows.is_empty()) {
+                    areas.push([rows.start, rows.end, cols.start, cols.end]);
+                }
+            }
+        }
+        areas.sort_unstable();
+        areas.dedup();
+        let mut areas = areas.into_iter().peekable();
+        // Those that a row is in.
+        let mut here: Vec<[u32; 4]> = Vec::new();
         // Those that are hidden have no size.
         let shows = |e: &Edges, i: u32| e.size(i) > 0.0;
         let mut found: Vec<(u32, Vec<(u32, String)>)> = Vec::new();
-        for row in s.rows.iter().filter(|r| shows(&s.ys, r.index)) {
+        let mut at = 0;
+        loop {
+            if here.is_empty() {
+                // On to the next area.
+                let Some(a) = areas.peek() else { break };
+                at += s.rows[at..].partition_point(|r| r.index < a[0]);
+            }
+            let Some(row) = s.rows.get(at) else { break };
+            at += 1;
+            while let Some(a) = areas.next_if(|a| a[0] <= row.index) {
+                here.push(a);
+            }
+            here.retain(|a| a[1] > row.index);
+            if here.is_empty() || !shows(&s.ys, row.index) {
+                continue;
+            }
             let cells: Vec<(u32, String)> = (row.cells.iter())
-                .filter(|c| shows(&s.xs, c.col) && on(row.index, c.col))
+                .filter(|c| here.iter().any(|a| (a[2]..a[3]).contains(&c.col)) && shows(&s.xs, c.col))
                 .map(|c| (c.col, self.reads(c, s.zeros)))
                 .filter(|c| !c.1.is_empty())
                 .collect();
@@ -1692,10 +1722,22 @@ impl Workbook {
         let (first, last) = (cols().min().unwrap_or(0), cols().max().unwrap_or(0));
         // Up to where merged cells reach, but not over what is empty.
         let rows: Vec<u32> = found.iter().map(|r| r.0).collect();
-        let columns: Vec<u32> = if found.is_empty() { Vec::new() } else { (first..=last).filter(|c| shows(&s.xs, *c)).collect() };
+        let mut columns: Vec<u32> = if found.is_empty() { Vec::new() } else { (first..=last).filter(|c| shows(&s.xs, *c)).collect() };
+        // One with a few cells far from each other would be mostly empty.
+        let most = found.iter().map(|r| r.1.len()).sum::<usize>() * 16 + MOST_EMPTY;
+        if columns.len() * rows.len() > most {
+            columns = cols().collect();
+            columns.sort_unstable();
+            columns.dedup();
+        }
+        // Or its rows are without what is empty.
+        let bare = columns.len() * rows.len() > most;
         let within = |v: &[u32], from: u32, to: u32| v.partition_point(|x| *x <= to) - v.partition_point(|x| *x < from);
         let rows = (found.into_iter())
             .map(|(r, cells)| {
+                if bare {
+                    return cells.into_iter().map(|c| TableCell { text: c.1, span: (1, 1), covered: false }).collect();
+                }
                 let mut line: Vec<TableCell> = Vec::with_capacity(columns.len());
                 let mut cells = cells.into_iter().peekable();
                 for &c in &columns {

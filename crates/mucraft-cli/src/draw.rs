@@ -52,6 +52,21 @@ pub fn cmd_draw(a: &Args) {
         write_texts(&pages, a, "", &|p| Some(doc.text(p) + "\u{c}"), "");
         done(0)
     }
+    if marked || fmt == "html" {
+        // The cells of a spreadsheet are one table, on however many pages.
+        if let AnyDocument::Other(d) = &doc {
+            if d.tables(&[]).is_some() {
+                match mucraft::text::export(&doc, "", &pages, if marked { "md" } else { "html" }) {
+                    Ok(t) => write_texts(&[], a, &t, &|_| None, ""),
+                    Err(e) => {
+                        eprintln!("error: {e}");
+                        exit(1)
+                    }
+                }
+                done(0)
+            }
+        }
+    }
     if marked {
         // Pages need each other: what is a heading shows in all of them.
         write_texts(&[], a, &mucraft::text::markdown::markdown(&doc, &pages, a.threads), &|_| None, "");

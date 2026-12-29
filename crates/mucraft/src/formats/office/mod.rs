@@ -640,6 +640,21 @@ mod tests {
         assert!(html.contains("<tr><td rowspan=\"2\">№</td><td rowspan=\"2\">Ҳудуд</td><td colspan=\"2\">2025 йил</td></tr>\n<tr><td>Режа</td><td>Сана</td></tr>"), "{html}");
     }
 
+    /// A cell far from the others does not make a table of empty ones, and a
+    /// page has the rows that are on it.
+    #[test]
+    fn tables_of_sheets_with_few_cells() {
+        let cell = |r: &str| format!("<c r='{r}'><v>7</v></c>");
+        let rows: String = (1..=3000).map(|r| format!("<row r='{r}'>{}{}</row>", cell(&format!("A{r}")), if r == 9 { cell("XFC9") } else { String::new() })).collect();
+        let d = xlsx(&format!("<sheetData>{rows}</sheetData>"), "");
+        let all: Vec<usize> = (0..d.page_count()).collect();
+        let t = &d.tables(&all).unwrap()[0].rows;
+        assert_eq!((t.len(), t[0].len(), t.iter().flatten().filter(|c| c.text == "7").count()), (3000, 2, 3001));
+        let on: Vec<usize> = (0..d.page_count()).map(|p| d.tables(&[p]).unwrap()[0].rows.len()).collect();
+        assert_eq!(on.iter().sum::<usize>(), 3001);
+        assert!(on[0] > 9 && on[0] < 200, "{}", on[0]);
+    }
+
     /// Letters beyond ASCII are in every form of the text of a document that
     /// is no PDF.
     #[test]
