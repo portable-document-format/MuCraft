@@ -3,6 +3,7 @@
 
 pub mod markdown;
 pub mod page;
+pub mod table;
 
 use crate::codec::par_map;
 use crate::error::{Error, Result};
@@ -306,6 +307,18 @@ pub fn export(doc: &AnyDocument, name: &str, pages: &[usize], format: &str) -> R
     use page::Form;
     if let Some(&p) = pages.iter().find(|p| **p >= doc.page_count()) {
         return Err(Error::PageRange(p));
+    }
+    // The cells of a spreadsheet are a table, on however many pages it is.
+    if let AnyDocument::Other(d) = doc {
+        let write = match format {
+            "text" | "txt" => Some(table::plain as fn(&[crate::formats::Table]) -> String),
+            "markdown" | "md" => Some(table::markdown as _),
+            "html" => Some(table::html as _),
+            _ => None,
+        };
+        if let Some((write, tables)) = write.zip(d.tables(pages)) {
+            return Ok(write(&tables));
+        }
     }
     let form = match format {
         "text" | "txt" => return Ok(par_map(pages, |p| doc.text(*p)).join("\u{c}")),

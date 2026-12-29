@@ -16,7 +16,7 @@ use super::props::{Border, BorderKind};
 use super::text::{Align, CharStyle, Line, LineStyle, Piece, Shaped, Spot, Underline};
 use crate::codec::par_map;
 use crate::error::{Error, Result};
-use crate::formats::{Comment, Field, Flow, Heading, Info, Link, PagedDocument};
+use crate::formats::{Comment, Field, Flow, Heading, Info, Link, PagedDocument, Table, TableCell};
 use crate::geom::{Matrix, Rect};
 use crate::raster::path::Path;
 use crate::render::cache::DocCaches;
@@ -1656,6 +1656,11 @@ impl Sheet {
     }
 }
 
+/// Whether an area from `a` to `b` is among these rows or columns.
+fn meet(a: f32, b: f32, e: &Edges, r: &Range<u32>) -> bool {
+    a < e.at(r.end) && b > e.at(r.start)
+}
+
 impl Workbook {
     fn style_at<'s>(&'s self, s: &Sheet, row: Option<&Row>, c: u32) -> (&'s Style, Option<usize>) {
         if let Some((r, k)) = row.and_then(|r| r.cells.binary_search_by_key(&c, |c| c.col).ok().map(|k| (r, k))) {
@@ -1663,6 +1668,75 @@ impl Workbook {
         }
         let id = s.col_styles.iter().find(|x| (x.0..=x.1).contains(&c)).map_or(0, |x| x.2);
         (self.styles.get(id as usize).unwrap_or(&self.styles[0]), None)
+    }
+
+    /// What the cells of a sheet on these pages of it show.
+    fn table(&self, s: &Sheet, pages: &[&PageSpec]) -> Table {
+        // Pages beside each other have the same rows, those below the same
+        // columns: a cell is on one of them, or repeated as a title.
+        let on = |r: u32, c: u32| pages.iter().any(|p| (p.rows.contains(&r) || p.title_rows.contains(&r)) && (p.cols.contains(&c) || p.title_cols.contains(&c)));
+        // Those that are hidden have no size.
+        let shows = |e: &Edges, i: u32| e.size(i) > 0.0;
+        let mut found: Vec<(u32, Vec<(u32, String)>)> = Vec::new();
+        for row in s.rows.iter().filter(|r| shows(&s.ys, r.index)) {
+            let cells: Vec<(u32, String)> = (row.cells.iter())
+                .filter(|c| shows(&s.xs, c.col) && on(row.index, c.col))
+                .map(|c| (c.col, self.reads(c, s.zeros)))
+                .filter(|c| !c.1.is_empty())
+                .collect();
+            if !cells.is_empty() {
+                found.push((row.index, cells));
+            }
+        }
+        let cols = || found.iter().flat_map(|r| &r.1).map(|c| c.0);
+        let (first, last) = (cols().min().unwrap_or(0), cols().max().unwrap_or(0));
+        // Up to where merged cells reach, but not over what is empty.
+        let rows: Vec<u32> = found.iter().map(|r| r.0).collect();
+        let columns: Vec<u32> = if found.is_empty() { Vec::new() } else { (first..=last).filter(|c| shows(&s.xs, *c)).collect() };
+        let within = |v: &[u32], from: u32, to: u32| v.partition_point(|x| *x <= to) - v.partition_point(|x| *x < from);
+        let rows = (found.into_iter())
+            .map(|(r, cells)| {
+                let mut line: Vec<TableCell> = Vec::with_capacity(columns.len());
+                let mut cells = cells.into_iter().peekable();
+                for &c in &columns {
+                    let text = cells.next_if(|x| x.0 == c).map(|x| x.1).unwrap_or_default();
+                    line.push(match s.merge_at(r, c) {
+                        Some(m) if (m[0], m[1]) == (r, c) => TableCell { text, span: (within(&columns, m[1], m[3]).max(1), within(&rows, m[0], m[2]).max(1)), covered: false },
+                        Some(_) => TableCell { text, span: (1, 1), covered: true },
+                        None => TableCell { text, span: (1, 1), covered: false },
+                    });
+                }
+                line
+            })
+            .collect();
+        let mut more = Vec::new();
+        for (area, d) in &s.drawings {
+            let here = |p: &&&PageSpec| p.whole.is_some() || meet(area.y0, area.y1, &s.ys, &p.rows) && meet(area.x0, area.x1, &s.xs, &p.cols);
+            if pages.iter().any(|p| here(&p)) {
+                more.push(text_of(d, &self.res));
+            }
+        }
+        if let Some(p) = pages.first() {
+            let mut out = Vec::new();
+            self.header_footer(p, s, &mut out);
+            more.push(text_of(&out, &self.res));
+        }
+        Table { name: s.name.clone(), rows, more: more.concat() }
+    }
+
+    /// What a cell shows with all the room there is, in one line.
+    fn reads(&self, c: &CellData, zeros: bool) -> String {
+        let st = self.styles.get(c.style as usize).unwrap_or(&self.styles[0]);
+        // General cuts long numbers for the width of a column.
+        let whole = match c.value {
+            Value::Num(v) if &*st.format == "General" && v != 0.0 && c.shown.is_none() => numfmt::general_in(v, 24),
+            _ => None,
+        };
+        let text = match whole {
+            Some(t) => numfmt::local(t, self.res.fonts.place),
+            None => self.shown(c, st, zeros).0,
+        };
+        text.split(['\n', '\r', '\t']).map(str::trim).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ")
     }
 
     fn page(&self, i: usize) -> Vec<Draw> {
@@ -2281,6 +2355,17 @@ impl PagedDocument for Workbook {
     }
 
     fn page_text(&self, i: usize) -> String {
-        text_of(&self.page(i), &self.res)
+        crate::text::table::plain(&self.tables(&[i]).unwrap_or_default())
+    }
+
+    fn tables(&self, pages: &[usize]) -> Option<Vec<Table>> {
+        let mut sheets: Vec<usize> = Vec::new();
+        for p in pages.iter().filter_map(|p| self.pages.get(*p)) {
+            if !sheets.contains(&p.sheet) {
+                sheets.push(p.sheet);
+            }
+        }
+        let of = |sheet: usize| pages.iter().filter_map(|p| self.pages.get(*p)).filter(|p| p.sheet == sheet).collect::<Vec<_>>();
+        Some(sheets.into_iter().map(|i| self.table(&self.sheets[i], &of(i))).collect())
     }
 }

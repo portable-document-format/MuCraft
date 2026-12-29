@@ -976,8 +976,10 @@ fn plane(set: &Setter, groups: &[Group], names: &[String], (area, whole): (Rect,
         r.x1 -= widest(&l, &val_st) + gap;
     }
     let line = below_st.size * 1.25;
-    // Names under the plot: across if they fit, else turned.
+    // Names under the plot: across if they fit, else turned; how long a
+    // turned one can be.
     let mut lean = false;
+    let mut longest_lean = f32::INFINITY;
     if shown(below) && !hidden(below) {
         if !flat && !xy {
             let each = fixed.map_or(r.width(), |f| f.width()) / n as f32;
@@ -988,7 +990,13 @@ fn plane(set: &Setter, groups: &[Group], names: &[String], (area, whole): (Rect,
             lean |= turn < -60_000.0 * 30.0 && turn > -60_000.0 * 360.0;
             let rows = if lean { 1.0 } else { (longest_name / each.max(1.0)).ceil().clamp(1.0, 3.0) };
             r.y1 -= set.outer.len() as f32 * line;
-            r.y1 -= if lean { (longest_name * 0.71 + line * 0.8).min(area.height() * 0.4) } else { line * rows + gap * 0.5 };
+            r.y1 -= if lean {
+                let room = (longest_name * 0.71 + line * 0.8).min(area.height() * 0.4);
+                longest_lean = ((room - line * 0.8) / 0.71).max(line);
+                room
+            } else {
+                line * rows + gap * 0.5
+            };
         } else {
             r.y1 -= line + gap * 0.5;
             let last = if xy { x_labels.as_ref().and_then(|l| l.last()) } else { value_labels.last() };
@@ -1253,8 +1261,15 @@ fn plane(set: &Setter, groups: &[Group], names: &[String], (area, whole): (Rect,
                         set.put(&mut d, t, &cat_st, 0.0, 0.0, 1.0, 0.5);
                         out.push(Draw::group(Matrix::scale(k, 1.0).concat(&Matrix::translate(x - gap, p)), d));
                     } else if lean {
+                        // Those that would go over what is below, or out of the chart, are cut.
+                        let longest = longest_lean.min((p - area.x0) / 0.71).max(cat_st.size * 2.0);
+                        let mut t = std::borrow::Cow::from(t.as_str());
+                        while set.measure(&t, &cat_st).0 > longest + 0.5 && t.chars().count() > 2 {
+                            let kept: String = t.chars().take(t.trim_end_matches('…').chars().count() - 1).collect();
+                            t = format!("{}…", kept.trim_end()).into();
+                        }
                         let mut d = Vec::new();
-                        set.put(&mut d, t, &cat_st, 0.0, 0.0, 1.0, 0.5);
+                        set.put(&mut d, &t, &cat_st, 0.0, 0.0, 1.0, 0.5);
                         out.push(Draw::group(Matrix::rotate(-45.0).concat(&Matrix::translate(p, r.y1 + gap + cat_st.size * 0.3)), d));
                     } else {
                         let y = if low || cat_line > r.y1 - 1.0 { r.y1 } else { cat_line };

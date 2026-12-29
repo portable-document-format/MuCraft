@@ -608,6 +608,49 @@ mod tests {
         assert!(["Apples", "2.3 kg", "3/15/2023", "9.0 kg", "10", "6"].iter().all(|s| t.contains(s)), "{t}");
     }
 
+    /// Turned text is in its cell, one over several rows too, and a row is no
+    /// higher for it than the text is long.
+    #[test]
+    fn turned_text_is_in_its_cell() {
+        let cell = |t: &str, more: &str| format!("<w:tc><w:tcPr><w:tcW w:w='900' w:type='dxa'/>{more}</w:tcPr><w:p><w:r><w:t>{t}</w:t></w:r></w:p></w:tc>");
+        let turned = |t: &str, more: &str| cell(t, &format!("{more}<w:textDirection w:val='btLr'/>"));
+        let table = |rows: &str| format!("<w:tbl><w:tblGrid><w:gridCol w:w='900'/><w:gridCol w:w='900'/></w:tblGrid>{rows}</w:tbl><w:p><w:r><w:t>after</w:t></w:r></w:p>{PAGE}");
+        let d = docx(&table(&format!("<w:tr>{}{}</w:tr>", turned("Up", ""), cell("side", ""))), &[]);
+        let (side, up, after) = (find(&d, 0, "side"), find(&d, 0, "Up"), find(&d, 0, "after"));
+        assert!(after.1 - side.1 < 40.0 && up.1 > side.1 - 12.0 && up.1 < after.1, "{side:?} {up:?} {after:?}");
+        let rows: String = (0..4).map(|i| format!("<w:tr>{}{}</w:tr>", if i == 0 { turned("Turned", "<w:vMerge w:val='restart'/>") } else { cell("", "<w:vMerge/>") }, cell(&format!("row{i}"), ""))).collect();
+        let d = docx(&table(&rows), &[]);
+        let (first, last, up) = (find(&d, 0, "row0"), find(&d, 0, "row3"), find(&d, 0, "Turned"));
+        assert!(up.1 > first.1 - 12.0 && up.1 < last.1 + 6.0 && up.0 < first.0, "{first:?} {last:?} {up:?}");
+    }
+
+    /// The text of a sheet is its cells in rows, not what fits in them.
+    #[test]
+    fn sheets_are_read_as_tables() {
+        let cell = |r: &str, t: &str| format!("<c r='{r}' t='inlineStr'><is><t>{t}</t></is></c>");
+        let sheet = format!(
+            "<cols><col min='1' max='4' width='4'/></cols><sheetData><row r='1'>{}{}{}</row><row r='2'>{}{}</row><row r='3'>{}{}<c r='C3'><v>12345678901234</v></c><c r='D3' s='1'><v>46117</v></c></row></sheetData><mergeCells><mergeCell ref='A1:A2'/><mergeCell ref='B1:B2'/><mergeCell ref='C1:D1'/></mergeCells>",
+            cell("A1", "№"), cell("B1", "Ҳудуд"), cell("C1", "2025 йил"), cell("C2", "Режа"), cell("D2", "Сана"), cell("A3", "1"), cell("B3", "Қорақалпоғистон | R")
+        );
+        let d = crate::formats::AnyDocument::Other(xlsx(&sheet, "<cellXfs><xf/><xf numFmtId='14'/></cellXfs>"));
+        let text = |f: &str| crate::text::export(&d, "a.xlsx", &[0], f).unwrap();
+        assert_eq!(text("text"), "№\tҲудуд\t2025 йил\n\t\tРежа\tСана\n1\tҚорақалпоғистон | R\t12345678901234\t4/5/2026\n");
+        assert_eq!(text("markdown"), "| № | Ҳудуд | 2025 йил |  |\n| --- | --- | --- | --- |\n|  |  | Режа | Сана |\n| 1 | Қорақалпоғистон \\| R | 12345678901234 | 4/5/2026 |\n");
+        let html = text("html");
+        assert!(html.contains("<tr><td rowspan=\"2\">№</td><td rowspan=\"2\">Ҳудуд</td><td colspan=\"2\">2025 йил</td></tr>\n<tr><td>Режа</td><td>Сана</td></tr>"), "{html}");
+    }
+
+    /// Letters beyond ASCII are in every form of the text of a document that
+    /// is no PDF.
+    #[test]
+    fn letters_are_kept_in_every_form() {
+        let d = crate::formats::AnyDocument::Other(Box::new(docx("<w:p><w:r><w:t>Кирилл ўқғҳ oʻzbek Straße №</w:t></w:r></w:p>", &[])));
+        for f in ["text", "markdown", "html", "xhtml"] {
+            let t = crate::text::export(&d, "a.docx", &[0], f).unwrap();
+            assert!(t.contains("Кирилл ўқғҳ oʻzbek Straße №"), "{f}: {t}");
+        }
+    }
+
     #[test]
     fn sheets_are_cut_into_pages() {
         let rows: String = (1..=100).map(|r| format!("<row r='{r}'><c r='A{r}'><v>{r}</v></c><c r='Z{r}'><v>{}</v></c></row>", r + 1000)).collect();

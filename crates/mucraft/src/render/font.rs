@@ -1064,6 +1064,12 @@ impl PdfFont {
         code == 32 && len == 1
     }
 
+    /// Whether it is no font of a PDF: a code is the character itself then,
+    /// or stands for several (see [`cluster`](Self::cluster)).
+    fn is_plain(&self) -> bool {
+        self.to_unicode.is_none() && self.cid.is_none() && self.code_to_gid.is_empty() && self.names.is_empty() && self.type3.is_none()
+    }
+
     /// The character that a code stands for: the code itself in fonts that
     /// are not from a PDF.
     pub fn character(&self, code: u32, len: usize) -> u32 {
@@ -1075,6 +1081,12 @@ impl PdfFont {
 
     /// Unicode text for a character code.
     pub fn unicode(&self, code: u32, len: usize) -> Option<Letters> {
+        if self.is_plain() {
+            return match self.cluster_text(code) {
+                Some(t) => Some((&*t).into()),
+                None => char::from_u32(code).map(Letters::from),
+            };
+        }
         if self.cid.is_some() || code > 255 || len != 1 {
             return self.find_unicode(code, len);
         }

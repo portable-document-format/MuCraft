@@ -4,8 +4,16 @@ What users of MuCraft notice, newest first. The layout is that of [Keep a Change
 
 ## [Unreleased]
 
+### Changed
+
+- The text of a spreadsheet is that of its cells, row by row with tabs between the columns, whole (not `####`, not cut at the edge of a cell, not repeated on the next page), as tables in Markdown and HTML too.
+
 ### Fixed
 
+- Markdown and HTML of Word, Excel and other documents that are no PDF have the letters beyond ASCII (Cyrillic, accents), which were missing.
+- Turned text in cells of Word tables is drawn in its cell, also in cells over several rows, and rows are no higher for it than they need be.
+- Names under a chart that are too long end with an ellipsis instead of going over the legend or out of the chart.
+- Without Calibri or a font as wide, wide letters are narrowed to their place instead of being drawn over the next.
 - HTML: a cell of several rows (`rowspan`) that goes on to the next page has its background and border down to its last row on each page; it ended with its first row. What it has more than fits makes its last row higher, not its first.
 - HTML: what goes on to the next page of a table goes on under the head that is shown again there, and is no longer painted behind it; the rest of a row that is cut has its room there, as in browsers.
 - HTML: a cell with a `height` grows with what is in it; text went over the rows below.

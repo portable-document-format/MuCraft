@@ -843,6 +843,6 @@ mod tests {
         }
         d.push(13);
         d.extend(b" Ann  12*gone  1");
-        assert_eq!(page(&d, "dbf"), "NAME QTY\nAnn\t12\n");
+        assert_eq!(page(&d, "dbf"), "NAME\tQTY\nAnn\t12\n");
     }
 }
