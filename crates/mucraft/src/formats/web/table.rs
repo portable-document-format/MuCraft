@@ -1,7 +1,7 @@
 //! Tables: the widths of columns from what is in their cells, the heights
 //! of rows, and cells that go over several of them.
 
-use super::boxes::places;
+use super::boxes::{groups, places};
 use super::layout::{sum, Engine, Frag, Kid, Space, Stroke, What};
 use super::style::*;
 use super::tree::Node;
@@ -37,13 +37,7 @@ struct Want {
 
 impl<'n> Grid<'n> {
     fn new(n: &'n Node) -> Grid<'n> {
-        let is_group = |k: &&Node| matches!(k.style.own.display, Display::RowGroup | Display::HeadGroup | Display::FootGroup) && !k.is_placed();
-        // The head comes first and the foot last, wherever they are.
-        let of = |d: Display| n.kids.iter().filter(is_group).filter(move |k| k.style.own.display == d);
-        let head = of(Display::HeadGroup).next();
-        let foot = of(Display::FootGroup).next();
-        let special = |k: &&Node| head.is_some_and(|h| std::ptr::eq(h, *k)) || foot.is_some_and(|f| std::ptr::eq(f, *k));
-        let order: Vec<&Node> = head.into_iter().chain(n.kids.iter().filter(is_group).filter(|k| !special(k))).chain(foot).collect();
+        let order: Vec<&Node> = groups(n).into_iter().map(|i| &n.kids[i]).collect();
         let (at, rows, mut cols) = places(order.iter().copied());
         let mut cells = Vec::with_capacity(at.len());
         let mut groups = Vec::new();

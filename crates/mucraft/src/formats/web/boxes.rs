@@ -192,6 +192,20 @@ fn arrange_in(n: &mut Node, depth: u32) {
     }
 }
 
+/// The groups of rows of a table, in the order that they are shown in: the
+/// head comes first and the foot last, wherever they are.
+pub fn groups(t: &Node) -> Vec<usize> {
+    let of = |d: Display| move |i: &usize| t.kids[*i].style.own.display == d;
+    let mut v: Vec<usize> = (0..t.kids.len()).filter(|i| is_group(t.kids[*i].style.own.display) && !t.kids[*i].is_placed()).collect();
+    if let Some(at) = v.iter().position(of(Display::HeadGroup)) {
+        v[..=at].rotate_right(1);
+    }
+    if let Some(at) = v.iter().position(of(Display::FootGroup)) {
+        v[at..].rotate_left(1);
+    }
+    v
+}
+
 /// Where each cell of a table is: row, column, rows and columns.
 pub fn places<'a>(groups: impl Iterator<Item = &'a Node>) -> (Vec<(usize, usize, usize, usize)>, usize, usize) {
     let mut v = Vec::new();
@@ -244,7 +258,8 @@ fn share(t: &mut Node) {
         let o = &s.own;
         (o.border[i], o.pens[i], s.border_color(i))
     };
-    let groups = || t.kids.iter().filter(|k| is_group(k.style.own.display));
+    let order = groups(t);
+    let groups = || order.iter().map(|i| &t.kids[*i]);
     let (cells, rows, cols) = places(groups());
     if rows * cols > 4_000_000 {
         return;
@@ -319,7 +334,8 @@ fn share(t: &mut Node) {
             restyle(n, |s| s.own.border = [0.0; 4]);
         }
     };
-    for g in t.kids.iter_mut().filter(|k| is_group(k.style.own.display)) {
+    for &i in &order {
+        let g = &mut t.kids[i];
         bare(g);
         for r in g.kids.iter_mut().filter(|r| !r.is_placed()) {
             bare(r);

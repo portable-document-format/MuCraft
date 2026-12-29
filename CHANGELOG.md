@@ -6,7 +6,7 @@ What users of MuCraft notice, newest first. The layout is that of [Keep a Change
 
 ### Changed
 
-- The text of a spreadsheet is that of its cells, row by row with tabs between the columns, whole (not `####`, not cut at the edge of a cell, not repeated on the next page), as tables in Markdown and HTML too.
+- The text of a spreadsheet is that of its cells, row by row with tabs between the columns, whole (not `####`, not cut at the edge of a cell, not repeated on the next page), as tables in Markdown and HTML too, with `mucraft draw -F md` and `-F html` as well.
 
 ### Fixed
 
@@ -17,6 +17,8 @@ What users of MuCraft notice, newest first. The layout is that of [Keep a Change
 - HTML: a cell of several rows (`rowspan`) that goes on to the next page has its background and border down to its last row on each page; it ended with its first row. What it has more than fits makes its last row higher, not its first.
 - HTML: what goes on to the next page of a table goes on under the head that is shown again there, and is no longer painted behind it; the rest of a row that is cut has its room there, as in browsers.
 - HTML: a cell with a `height` grows with what is in it; text went over the rows below.
+- HTML: a box goes to the next page with its first box when that has to stay with the next one (`break-after: avoid`) and there is no room for both; an empty frame was left at the end of the page.
+- HTML: lines that cells share (`border-collapse`) are where they belong when `tfoot` is written before the rows, and the line under the head of a table is there on each page.
 
 ## [0.1.1] - 2026-12-25
 

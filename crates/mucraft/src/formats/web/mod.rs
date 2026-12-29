@@ -1117,6 +1117,30 @@ mod tests {
         assert_eq!(fills(&d, 0, RED), [[0, 0, 600, 60], [0, 60, 600, 60]]);
     }
 
+    /// A box begins on the page where what has to stay with its first box is.
+    #[test]
+    fn boxes_that_stay_together() {
+        let css = "i, b { display: block; height: 50px; background: lime } b { background: red } div { border: 2px solid blue; background: red } b { break-inside: avoid }";
+        let on = |high: usize, style: &str| {
+            let d = page(css, &format!("<p style='margin: 0; height: {high}px'></p><div><i style='{style}'></i><b></b><b></b></div>"));
+            (fills(&d, 0, RED).len(), fills(&d, 0, LIME).len())
+        };
+        // Room for the first only, for both, and where they need not stay.
+        assert_eq!((on(720, "break-after: avoid"), on(690, "break-after: avoid"), on(720, "")), ((0, 0), (2, 1), (1, 1)));
+    }
+
+    /// The lines that cells share, where the foot is written before the rows
+    /// and where the head is shown again.
+    #[test]
+    fn shared_lines_of_heads_and_feet() {
+        let css = "table { border-collapse: collapse; width: 100%; table-layout: fixed } td, th { padding: 0; height: 100px; box-sizing: border-box } th { border-bottom: 4px solid red } td.m { border-top: 2px solid lime }";
+        let head = "<thead><tr><th>h</thead>";
+        let d = page(css, &format!("<table>{head}<tfoot><tr><td>f</tfoot><tr><td>1<tr><td class=m>2</table>"));
+        assert_eq!((fills(&d, 0, RED), fills(&d, 0, LIME)), (vec![[0, 98, 600, 4]], vec![[0, 199, 600, 2]]));
+        let d = page(css, &format!("<table>{head}{}</table>", "<tr><td>r".repeat(10)));
+        assert_eq!((fills(&d, 0, RED), fills(&d, 1, RED)), (vec![[0, 98, 600, 4]], vec![[0, 98, 600, 4]]));
+    }
+
     /// The boxes in the margins share their side by what they need.
     #[test]
     fn boxes_in_margins() {

@@ -356,16 +356,36 @@ fn lead(f: &Frag, tail: f32, room: f32, depth: u32) -> (f32, bool) {
     }
     let flows = |k: &&Kid| is_box(&k.frag) && !is_placed(&k.frag) && k.frag.style.own.float == Side::None;
     let first = f.kids.iter().filter(flows).min_by(|a, b| a.y.total_cmp(&b.y));
+    // With the first one all that wants to stay with it.
+    let avoids = |k: &Kid| k.frag.style.own.break_after == Break::Avoid || k.frag.style.own.break_before == Break::Avoid;
+    let more = if !in_lines(f) && f.kids.iter().any(avoids) {
+        let mut order: Vec<usize> = (0..f.kids.len()).filter(|i| flows(&&f.kids[*i])).collect();
+        order.sort_by(|a, b| f.kids[*a].y.total_cmp(&f.kids[*b].y));
+        together(f, &order, 0, room, depth + 1).map(|h| h - lift(f)).filter(|h| *h <= room)
+    } else {
+        None
+    };
     match first {
         // After one that takes no room a page may end, too.
         Some(k) if k.frag.h <= 0.0 && f.kids.iter().filter(flows).any(|k| k.frag.h > 0.0) => (k.y, false),
         Some(k) => {
             let l = lead(&k.frag, rest(f, k, last, tail, room - k.y), room - k.y, depth + 1);
-            (k.y - lift(f) + l.0, l.1)
+            ((k.y - lift(f) + l.0).max(more.unwrap_or(0.0)), l.1)
         }
         None if f.h - f.frame[0] - f.frame[2] <= TINY => (f.h + tail, false),
         None => (f.h.min(f.frame[0] + f.frame[2] + 1.0), false),
     }
+}
+
+/// Down to where in `f` the boxes that want to stay with the one at `n` have
+/// to be on its page, if there are any.
+fn together(f: &Frag, order: &[usize], n: usize, room: f32, depth: u32) -> Option<f32> {
+    let kid = |m: usize| &f.kids[order[m]];
+    let mut m = n;
+    while m + 1 < order.len() && m - n < 9 && (kid(m).frag.style.own.break_after == Break::Avoid || is_box(&kid(m + 1).frag) && kid(m + 1).frag.style.own.break_before == Break::Avoid) {
+        m += 1;
+    }
+    (m > n).then(|| kid(m).y + lead(&kid(m).frag, 0.0, room, depth).0)
 }
 
 /// How far what is in a cell is from its top, which it is not when the cell
@@ -594,17 +614,7 @@ fn set_in(f: &Rc<Frag>, x: f32, mut y: f32, p: &Pages, depth: u32, fresh: bool, 
                 shift += p.start(page) + p.head + if own { top_margin(&k.frag, 0) } else { 0.0 } - at;
             } else {
                 // Those that want to stay with the next.
-                let mut need = None;
-                let mut m = n;
-                while m + 1 < order.len() && f.kids[order[m]].frag.style.own.break_after == Break::Avoid || m + 1 < order.len() && is_box(&f.kids[order[m + 1]].frag) && f.kids[order[m + 1]].frag.style.own.break_before == Break::Avoid {
-                    m += 1;
-                    let next = &f.kids[order[m]];
-                    need = Some(next.y + lead(&next.frag, 0.0, room, 0).0 - k.y);
-                    if m - n > 8 {
-                        break;
-                    }
-                }
-                if let Some(need) = need {
+                if let Some(need) = together(f, &order, n, room, 0).map(|h| h - k.y) {
                     if !p.at_start(at) && at + need > p.end(at) + TINY && need <= p.room(at) {
                         shift += p.next(at) - at;
                     }
@@ -711,20 +721,24 @@ fn level(row: &mut Placed) {
 /// The line between two rows is with the lower one: where that is on another
 /// page, the upper one gets it, too.
 fn close(rows: &mut [Placed], p: &Pages) {
-    let rules = |k: &Placed| k.kids.iter().position(|k| matches!(k.frag.what, What::Rules(_)));
     for i in 1..rows.len() {
         let (a, b) = rows.split_at_mut(i);
         let (a, b) = (&mut a[i - 1], &b[0]);
-        if p.number(a.y + a.h - TINY * 2.0) >= p.number(b.y) {
-            continue;
+        if p.number(a.y + a.h - TINY * 2.0) < p.number(b.y) {
+            line_under(a, b);
         }
-        let (Some(at), Some(from)) = (rules(a), rules(b)) else { continue };
-        let old = a.kids[at].frag.clone();
-        let (What::Rules(own), What::Rules(next)) = (&old.what, &b.kids[from].frag.what) else { continue };
-        let over = next.iter().filter(|s| s.from.1.abs() < TINY && s.to.1.abs() < TINY);
-        let strokes = own.iter().copied().chain(over.map(|s| Stroke { from: (s.from.0, old.h), to: (s.to.0, old.h), ..*s })).collect();
-        a.kids[at].frag = Rc::new(Frag::new(old.w, old.h, old.style.clone(), What::Rules(strokes)));
     }
+}
+
+/// Gives a row the line over the one below it.
+fn line_under(a: &mut Placed, b: &Placed) {
+    let rules = |k: &Placed| k.kids.iter().position(|k| matches!(k.frag.what, What::Rules(_)));
+    let (Some(at), Some(from)) = (rules(a), rules(b)) else { return };
+    let old = a.kids[at].frag.clone();
+    let (What::Rules(own), What::Rules(next)) = (&old.what, &b.kids[from].frag.what) else { return };
+    let over = next.iter().filter(|s| s.from.1.abs() < TINY && s.to.1.abs() < TINY);
+    let strokes = own.iter().copied().chain(over.map(|s| Stroke { from: (s.from.0, old.h), to: (s.to.0, old.h), ..*s })).collect();
+    a.kids[at].frag = Rc::new(Frag::new(old.w, old.h, old.style.clone(), What::Rules(strokes)));
 }
 
 /// Whether a box has breaks of its own in it.
@@ -850,7 +864,11 @@ fn repeat(t: &mut Placed, p: &Pages) {
             continue;
         }
         if let (Some(h), true) = (head, n > first) {
-            let (k, _) = set_in(&h.frag, t.x + h.x, a + p.head, &bare, 0, true, &"".into(), 0.0);
+            let (mut k, _) = set_in(&h.frag, t.x + h.x, a + p.head, &bare, 0, true, &"".into(), 0.0);
+            // The line between it and the rows is with the first of those.
+            if let (Some(l), Some(b)) = (k.kids.last_mut(), t.kids.get(f.head).and_then(|g| g.kids.first())) {
+                line_under(l, b);
+            }
             under.push((a, k.y + k.h));
             // Over a row that goes on from the page before.
             if begins { heads.push(k) } else { t.kids.push(k) }
