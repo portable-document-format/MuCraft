@@ -7,7 +7,8 @@
 //! PICTURE`, the picture as 16 by 20 cells with 64 shades. That finds what
 //! moved or is gone, but not that a font has another hinting.
 //!
-//! Each is also converted to PDF, which must look and read the same.
+//! Each is also converted to PDF, which must look and read the same (but for
+//! the cells of a sheet, whose text is all that they hold).
 //!
 //! `GOLDEN=write cargo test --release --test golden` takes what is drawn now
 //! as right. `GOLDEN=NAME` tests only the documents with that in their names
@@ -169,7 +170,10 @@ fn documents_look_as_before() {
                             let differs = compare(&there, &Seen { text: there.text.clone(), ..seen.clone() });
                             bad.extend(differs.into_iter().map(|b| format!("as PDF: {b}")));
                             let (a, b) = (text.chars().filter(|c| c.is_alphanumeric()).count(), read.chars().filter(|c| c.is_alphanumeric()).count());
-                            if a.abs_diff(b) > a / 50 + 2 {
+                            // The text of a sheet is what its cells hold; a page shows
+                            // what fits in them, and what reaches over from the next page.
+                            let sheet = matches!(&doc, AnyDocument::Other(d) if d.tables(&[0]).is_some());
+                            if !sheet && a.abs_diff(b) > a / 50 + 2 {
                                 bad.push(format!("as PDF: {b} letters and digits instead of {a}"));
                             }
                         }

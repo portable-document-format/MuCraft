@@ -108,7 +108,7 @@ impl Face {
                 if let (Some(w), Some((gid, own))) = (w.of(c), self.natural(c)) {
                     if gid == g.gid {
                         g.adv += w - own;
-                        g.dx += (w - own) / 2.0;
+                        g.dx += (w - own).max(0.0) / 2.0;
                     }
                 }
             }
@@ -126,10 +126,20 @@ impl Face {
     /// Where in its advance (em) the glyph of a character starts.
     pub fn inset(&self, c: char) -> f32 {
         let Some(w) = self.widths else { return 0.0 };
-        let one = |c: char| w.of(c).zip(self.natural(c)).map_or(0.0, |(w, (_, own))| (w - own) / 2.0);
+        let one = |c: char| w.of(c).zip(self.natural(c)).map_or(0.0, |(w, (_, own))| (w - own).max(0.0) / 2.0);
         match self.insets.get_or_init(|| (0..DIRECT as u32).map(|c| char::from_u32(c).map_or(0.0, one)).collect()).get(c as usize) {
             Some(&x) => x,
             None => one(c),
+        }
+    }
+
+    /// How much narrower than it is the glyph of a character is drawn: one
+    /// that is wider than in the font it stands in for would be over the next.
+    pub fn fit(&self, c: char, gid: u32) -> f32 {
+        let Some(w) = self.widths.and_then(|w| w.of(c)) else { return 1.0 };
+        match self.natural(c) {
+            Some((g, own)) if g == gid && own > w => w / own,
+            _ => 1.0,
         }
     }
 

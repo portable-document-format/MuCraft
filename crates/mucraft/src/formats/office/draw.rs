@@ -513,7 +513,8 @@ fn draw_text(dev: &mut dyn Device, x: f32, y: f32, f: &Frag, ctm: &Matrix) {
     let m = Matrix { e: 0.0, f: 0.0, ..base.concat(ctm) };
     for &(gid, dx, dy, code) in &f.glyphs {
         let (e, g) = ctm.transform_xy(x + dx, y - dy);
-        run.glyphs.push(GlyphPos { code, gid, len: 1, trm: Matrix { e, f: g, ..m }, adv: 0.0 });
+        let fit = char::from_u32(code).map_or(1.0, |c| f.face.fit(c, gid));
+        run.glyphs.push(GlyphPos { code, gid, len: 1, trm: Matrix { a: m.a * fit, b: m.b * fit, e, f: g, ..m }, adv: 0.0 });
     }
     let ps = solid(f.style.color, f.style.alpha);
     if f.face.fake_bold {

@@ -2,6 +2,19 @@
 
 What users of MuCraft notice, newest first. The layout is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- The text of a spreadsheet is that of its cells, row by row with tabs between the columns, whole (not `####`, not cut at the edge of a cell, not repeated on the next page), as tables in Markdown and HTML too.
+
+### Fixed
+
+- Markdown and HTML of Word, Excel and other documents that are no PDF have the letters beyond ASCII (Cyrillic, accents), which were missing.
+- Turned text in cells of Word tables is drawn in its cell, also in cells over several rows, and rows are no higher for it than they need be.
+- Names under a chart that are too long end with an ellipsis instead of going over the legend or out of the chart.
+- Without Calibri or a font as wide, wide letters are narrowed to their place instead of being drawn over the next.
+
 ## [0.1.1] - 2026-12-25
 
 There is a library for macOS in this release (code for Intel and Apple processors in one file), for Python and .NET too; v0.1.0 has the archive for macOS since 25 December, but not the packages.

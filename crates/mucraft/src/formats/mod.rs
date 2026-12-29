@@ -160,6 +160,11 @@ pub trait PagedDocument: Send + Sync {
     fn page_text(&self, _page: usize) -> String {
         String::new()
     }
+    /// The cells on some of its pages as tables, one for each sheet, when it
+    /// is a spreadsheet: its text is read from them, not from what is drawn.
+    fn tables(&self, _pages: &[usize]) -> Option<Vec<Table>> {
+        None
+    }
     /// The links on a page.
     fn links(&self, _page: usize) -> Vec<Link> {
         Vec::new()
@@ -197,6 +202,28 @@ pub trait PagedDocument: Send + Sync {
     fn caches(&self) -> Option<&DocCaches> {
         None
     }
+}
+
+/// The cells of a sheet that have something in them, in rows as long as each
+/// other.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Table {
+    /// The name of the sheet.
+    pub name: String,
+    pub rows: Vec<Vec<TableCell>>,
+    /// What is written beside the cells: in charts and boxes, headers and
+    /// footers.
+    pub more: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct TableCell {
+    /// What it shows, however narrow its column is.
+    pub text: String,
+    /// How many columns and rows it goes over.
+    pub span: (usize, usize),
+    /// Whether a merged cell that starts before it goes over it.
+    pub covered: bool,
 }
 
 /// An area of a page (in points, y down) that leads somewhere.

@@ -28,6 +28,10 @@ struct CellInfo<'a> {
 /// A border as given by the table (false) or the cell itself.
 type Side = (bool, Option<Border>);
 
+/// The longest line of turned text in a row that is as high as what is in
+/// it, in points.
+const MOST_TURNED: f32 = 400.0;
+
 const TOP: usize = 0;
 const RIGHT: usize = 1;
 const BOTTOM: usize = 2;
@@ -290,7 +294,9 @@ pub fn build<'a>(doc: &Doc<'a>, e: El<'a>, width: f32, part: &DocPart<'_>, base:
                 Some("tbRl" | "tbRlV" | "tbLrV") => Some(90.0),
                 _ => None,
             };
-            let w = if turn.is_some() { height.unwrap_or(120.0) } else { inner };
+            // Lines of turned text are as long as the row is high, or as
+            // the text when the row is as high as what is in it.
+            let w = if turn.is_some() { height.unwrap_or(MOST_TURNED) } else { inner };
             let content = if c.merge == Merge::Goes { Vec::new() } else { flatten(&c.el.content()).into_iter().flat_map(|k| doc.block(k, w, part, &b)).collect() };
             bl.push((content, turn));
             sh.push(shade);
@@ -352,10 +358,20 @@ pub fn build<'a>(doc: &Doc<'a>, e: El<'a>, width: f32, part: &DocPart<'_>, base:
             match turn {
                 None => flow::fill(&content, w, doc.rules()),
                 Some(t) => {
-                    let h = rows[r].1.and_then(|p| p.child("trHeight")).and_then(|h| twips(h, "val")).unwrap_or(120.0);
+                    let given = rows[r].1.and_then(|p| p.child("trHeight")).and_then(|h| twips(h, "val"));
+                    let h = given.unwrap_or_else(|| (content_widths(&content).1 + 0.5).clamp(1.0, MOST_TURNED));
                     let f = flow::fill(&content, h, doc.rules());
                     let (fw, fh) = (h, f.h);
-                    let m = Matrix::translate(-fw / 2.0, -fh / 2.0).concat(&Matrix::rotate(t)).concat(&Matrix::translate(w / 2.0, fw / 2.0));
+                    // The first line is at the side that the text's top is
+                    // turned to; what is said of up and down is across.
+                    let share = match c.pr.and_then(|p| p.val("vAlign")) {
+                        Some("center") => 0.5,
+                        Some("bottom") => 1.0,
+                        _ => 0.0,
+                    };
+                    let from = fh / 2.0 + (w - fh) * share;
+                    let x = if t == 270.0 { from } else { w - from };
+                    let m = Matrix::translate(-fw / 2.0, -fh / 2.0).concat(&Matrix::rotate(t)).concat(&Matrix::translate(x, fw / 2.0));
                     Flow { parts: vec![Part { top: 0.0, bottom: fw, draws: vec![Draw::group(m, f.into_draws(fw, fh))] }], h: fw, floats: Vec::new() }
                 }
             }
@@ -468,10 +484,16 @@ pub fn build<'a>(doc: &Doc<'a>, e: El<'a>, width: f32, part: &DocPart<'_>, base:
                     // Cells that go on have the colour of where they start.
                     shade: if c.merge == Merge::Goes { (0..r).rev().find_map(|q| rows[q].2.iter().position(|d| d.col == c.col && d.merge == Merge::Start).map(|i| shades[q][i])).flatten() } else { shades[r][k] },
                     fill: c.pr.and_then(|p| p.child("cellFill")).filter(|_| c.merge != Merge::Goes).and_then(|f| doc.fill(f, part)),
-                    valign: match c.pr.and_then(|p| p.val("vAlign")).or_else(|| chain.iter().rev().find_map(|s| s.child("tcPr")?.val("vAlign"))) {
-                        Some("center") => 0.5,
-                        Some("bottom") => 1.0,
-                        _ => 0.0,
+                    // Turned text starts at the bottom, or at the top: where it is
+                    // across was seen to with its lines.
+                    valign: match c.pr.and_then(|p| p.val("textDirection")) {
+                        Some("btLr") => 1.0,
+                        Some("tbRl" | "tbRlV" | "tbLrV") => 0.0,
+                        _ => match c.pr.and_then(|p| p.val("vAlign")).or_else(|| chain.iter().rev().find_map(|s| s.child("tcPr")?.val("vAlign"))) {
+                            Some("center") => 0.5,
+                            Some("bottom") => 1.0,
+                            _ => 0.0,
+                        },
                     },
                     flow: f,
                     full: (n > 1).then(|| heights[r..r + n].iter().sum()),
