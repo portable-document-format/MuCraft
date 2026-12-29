@@ -2,7 +2,7 @@
 
 What users of MuCraft notice, newest first. The layout is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and version numbers follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.2] - 2026-12-29
 
 ### Changed
 
@@ -19,6 +19,7 @@ What users of MuCraft notice, newest first. The layout is that of [Keep a Change
 - HTML: a cell with a `height` grows with what is in it; text went over the rows below.
 - HTML: a box goes to the next page with its first box when that has to stay with the next one (`break-after: avoid`) and there is no room for both; an empty frame was left at the end of the page.
 - HTML: lines that cells share (`border-collapse`) are where they belong when `tfoot` is written before the rows, and the line under the head of a table is there on each page.
+- The package for .NET can be published for Windows with all in one folder (`dotnet publish -r win-x64 --self-contained`): its native library is called `mucraft_native` now, for `mucraft.dll` and `MuCraft.dll` are one name there.
 
 ## [0.1.1] - 2026-12-25
 

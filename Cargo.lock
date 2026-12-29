@@ -4,15 +4,15 @@ version = 4
 
 [[package]]
 name = "mucraft"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "mucraft-alloc"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "mucraft-capi"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "mucraft",
  "mucraft-alloc",
@@ -20,7 +20,7 @@ dependencies = [
 
 [[package]]
 name = "mucraft-cli"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "mucraft",
  "mucraft-alloc",
